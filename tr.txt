@@ -1,0 +1,81 @@
+import socket
+import threading
+import time
+import json
+import sys
+
+N = 3  # Total number of processes
+PORTS = {0: 6000, 1: 6001, 2: 6002}
+
+class TokenRingProcess:
+    def __init__(self, pid):
+        self.pid = pid
+        self.has_token = (pid == 0)
+        self.lock = threading.Lock()
+
+        threading.Thread(target=self.server).start()
+        time.sleep(1)
+
+        if self.has_token:
+            print(f"[{self.pid}] Holding the token initially.")
+            self.run_token_loop()
+
+    def get_next_pid(self):
+        return (self.pid + 1) % N
+
+    def send_token(self):
+        msg = {"type": "TOKEN"}
+        next_pid = self.get_next_pid()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            while True:
+                try:
+                    s.connect(("localhost", PORTS[next_pid]))
+                    s.sendall(json.dumps(msg).encode())
+                    print(f"[{self.pid}] Token passed to {next_pid}")
+                    break
+                except:
+                    print(f"[{self.pid}] Retry sending token to {next_pid}")
+                    time.sleep(1)
+
+    def receive_token(self):
+        self.has_token = True
+        self.run_token_loop()
+
+    def run_token_loop(self):
+        while self.has_token:
+            cmd = input(f"[{self.pid}] Type 'cs' to enter Critical Section or 'skip' to pass token: ")
+            if cmd == 'cs':
+                print(f"[{self.pid}] ENTERING Critical Section")
+                time.sleep(10)
+                print(f"[{self.pid}] EXITING Critical Section")
+                self.has_token = False
+                self.send_token()
+                break
+            elif cmd == 'skip':
+                self.has_token = False
+                self.send_token()
+                break
+
+    def handle_message(self, msg, conn):
+        if msg['type'] == 'TOKEN':
+            print(f"[{self.pid}] Token received!")
+            self.receive_token()
+        conn.close()
+
+    def server(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("localhost", PORTS[self.pid]))
+            s.listen()
+            print(f"[{self.pid}] Listening on port {PORTS[self.pid]}")
+            while True:
+                conn, _ = s.accept()
+                msg = json.loads(conn.recv(1024).decode())
+                self.handle_message(msg, conn)
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python token_ring.py <process_id>")
+        sys.exit(1)
+
+    pid = int(sys.argv[1])
+    TokenRingProcess(pid)

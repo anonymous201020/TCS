@@ -1,0 +1,32 @@
+#admin
+sudo hostnamectl set-hostname admin
+
+sudo nano /etc/hosts
+#replace IP of vm1&2
+
+ssh-keygen -t rsa -b 4096
+
+ssh-copy-id ubuntu@vm1
+ssh-copy-id ubuntu@vm2
+
+ssh vm1 hostname
+ssh vm2 hostname
+
+crontab -e
+
+*/1 * * * * ssh vm1 'date >> /home/ubuntu/cloud_task.log'
+*/1 * * * * ssh vm2 'date >> /home/ubuntu/cloud_task.log'
+
+#1&2
+sudo hostnamectl set-hostname vm1
+sudo hostnamectl set-hostname vm2
+
+sudo apt update
+sudo apt install openssh-server -y
+
+sudo systemctl enable ssh
+sudo systemctl start ssh
+
+sudo systemctl status ssh
+
+ip a

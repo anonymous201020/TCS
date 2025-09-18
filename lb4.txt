@@ -1,0 +1,26 @@
+#4_1#1&2
+ip a
+sudo apt update
+sudo apt install apache2 -y
+echo "This is VM 1" | sudo tee /var/www/html/index.html
+#t2
+ip a
+sudo apt update
+sudo apt install haproxy -y
+sudo nano /etc/haproxy/haproxy.cfg
+frontend http_front
+    bind *:80
+    default_backend http_back
+backend http_back
+    balance roundrobin
+    #server web1 192.168.111.129:80 check
+    server web2 192.168.111.130:80 check
+sudo systemctl restart haproxy
+#4_2#admin,1,2
+sudo apt install htop
+htop
+#4_3
+sudo systemctl stop apache2
+
+
+

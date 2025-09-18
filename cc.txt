@@ -1,0 +1,121 @@
+import socket
+import threading
+import json
+import time
+
+PORT = 7000
+queue = []
+cs_busy = False
+lock = threading.Lock()
+
+def handle_client(conn):
+    global cs_busy
+
+    msg = json.loads(conn.recv(1024).decode())
+    conn.close()
+
+    with lock:
+        if msg["type"] == "REQUEST":
+            print(f"[Coordinator] REQUEST from {msg['pid']}")
+            queue.append(msg['pid'])
+            process_queue()
+        elif msg["type"] == "RELEASE":
+            print(f"[Coordinator] RELEASE from {msg['pid']}")
+            cs_busy = False
+            process_queue()
+
+def process_queue():
+    global cs_busy
+    if not cs_busy and queue:
+        next_pid = queue.pop(0)
+        cs_busy = True
+        grant_token(next_pid)
+
+def grant_token(pid):
+    msg = {"type": "GRANT"}
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.connect(("localhost", 7000 + pid + 1))
+            s.sendall(json.dumps(msg).encode())
+            print(f"[Coordinator] GRANT sent to {pid}")
+        except:
+            print(f"[Coordinator] Failed to send GRANT to {pid}")
+
+def start_coordinator():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("localhost", PORT))
+        s.listen()
+        print(f"[Coordinator] Listening on port {PORT}")
+        while True:
+            conn, _ = s.accept()
+            threading.Thread(target=handle_client, args=(conn,), daemon=True).start()
+
+if __name__ == "__main__":
+    start_coordinator()
+
+#c
+import socket
+import threading
+import json
+import time
+import sys
+
+waiting_for_grant = threading.Event()  # Flag to show waiting state
+
+def listen_for_grant(pid):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("localhost", 7000 + pid + 1))
+        s.listen()
+        print(f"[Client {pid}] Listening for GRANT on port {7000 + pid + 1}")
+        while True:
+            conn, _ = s.accept()
+            msg = json.loads(conn.recv(1024).decode())
+            conn.close()
+
+            if msg["type"] == "GRANT":
+                print(f"[Client {pid}] Received GRANT from Coordinator")
+                waiting_for_grant.clear()  # Stop waiting feedback
+                enter_critical_section(pid)
+                send_release(pid)
+
+def send_request(pid):
+    msg = {"type": "REQUEST", "pid": pid}
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.connect(("localhost", 7000))
+        s.sendall(json.dumps(msg).encode())
+        print(f"[Client {pid}] REQUEST sent to Coordinator")
+
+    # Start the waiting animation
+    waiting_for_grant.set()
+    threading.Thread(target=waiting_loop, args=(pid,), daemon=True).start()
+
+def send_release(pid):
+    msg = {"type": "RELEASE", "pid": pid}
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.connect(("localhost", 7000))
+        s.sendall(json.dumps(msg).encode())
+        print(f"[Client {pid}] RELEASE sent to Coordinator")
+
+def enter_critical_section(pid):
+    print(f"[Client {pid}] ENTERING Critical Section")
+    time.sleep(10)
+    print(f"[Client {pid}] EXITING Critical Section")
+
+def waiting_loop(pid):
+    while waiting_for_grant.is_set():
+        print(f"[Client {pid}] Waiting for GRANT...")
+        time.sleep(2)
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python client.py <pid>")
+        sys.exit(1)
+
+    pid = int(sys.argv[1])
+    threading.Thread(target=listen_for_grant, args=(pid,), daemon=True).start()
+
+    time.sleep(1)
+    while True:
+        cmd = input(f"[Client {pid}] Type 'cs' to request Critical Section: ")
+        if cmd.strip() == "cs":
+            send_request(pid)
